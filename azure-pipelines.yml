@@ -4,91 +4,164 @@
 # https://docs.microsoft.com/azure/devops/pipelines/languages/dotnet-core
 
 trigger:
-- Azure_DevOPS_Test
+    branches:
+        include:
+          - main
+          
+pr:
+  branches:
+    include:
+      - main
 
-pool:
-  vmImage: windows-latest
+variables:
+  buildConfiguration: 'Release'
+  dotnetSdkVersion: '9.0' 
+  projectPath: 'src/MyWebApi/MyWebApi.csproj'
+  testProjectPath: '**/*Tests.csproj'
+  azureSubscription: 'Your-Azure-Service-Connection'
+  devAppName: 'app-Testapi-dev'
+  stagingAppName: 'app-Testapi-staging'
+  prodAppName: 'app-Testapi-prod'      
+
 
 stages:
-- stage: A
-  displayName: "Stage A - Build and Test"
-  jobs:
-  - job: A1
-    displayName: "Job A1 - build"
-    steps:
-    - script: echo "Building the application in Job A1"
-      displayName: "Build step"
-  - job: A2
-    displayName: "Job A2 - Test"
-    steps:
-    - script: echo "Running tests in Job A2"
-      displayName: "Test step"
-- stage: B
-  displayName: "Stage B - Deploy"
-  jobs:
-  - job: B1
-    displayName: "Job B1 - Deploy to Staging"
-    steps:
-    - script: echo "Deploying to staging in Job B1"
-      displayName: "Staging deployment step"
-  - job: B2
-    displayName: "Job B2 - Deploy to Production"
-    steps:
-    - script: echo "Deploying to production in Job B2"
-      displayName: "Production deployment step"         
-- stage: Build
-  dependsOn: []
-  jobs:
-  - job: BuildJob
-    steps:
-    - script: echo Building!      
-- stage: Test
-  jobs:
-  - job: TestOnWindows
-    steps:
-    - script: echo Testing on Windows!
-  - job: TestOnLinux
-    steps:
-    - script: echo Testing on Linux!
-- stage: FunctionalTest
-  displayName: "Functional Test Stage"
-  dependsOn: 
-  - Test
-  jobs:
-  - job: FunctionalTestJob
-    steps:
-    - script: echo "Running functional tests"
-      displayName: "Run Functional Tests"
-- stage: AcceptanceTest
-  displayName: "Acceptance Test Stage"
-  dependsOn: 
-  - Test
-  jobs:
-  - job: AcceptanceTestJob
-    steps:
-    - script: echo "Running acceptance tests"
-      displayName: "Run Acceptance Tests"     
-- stage: Deploy
-  jobs:
-  - job: Deploy
-    steps:
-    - script: echo Deploying the code!  
-- stage: BuildWin
-  displayName: Build for Windows
-  condition: succeeded()
-  jobs:
-  - job: TestOnWindows
-    steps:
-    - script: echo Testing on Windows!
-  dependsOn: []  
-- stage: BuildMac
-  displayName: Build for Mac
-  condition: failed('Build')
-  jobs:
-  - job: TestOnLinux
-    steps:
-    - script: echo Testing on Linux!
-  dependsOn: [] # by specifying an empty array, this stage doesn't depend on the stage before it     
+  # ============================================================================
+  # STAGE 1: BUILD, TEST & PUBLISH ARTIFACT
+  # ============================================================================
+   - stage: Build
+    displayName: 'Build & Test'
+    jobs:
+      - job: BuildAndTest
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: UseDotNet@2
+            displayName: 'Install .NET SDK'
+            inputs:
+              packageType: 'sdk'
+              version: $(dotnetSdkVersion)
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Restore NuGet Packages'
+            inputs:
+              command: 'restore'
+              projects: '$(projectPath)'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Build Solution'
+            inputs:
+              command: 'build'
+              projects: '$(projectPath)'
+              arguments: '--configuration $(buildConfiguration) --no-restore'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Run Unit Tests'
+            inputs:
+              command: 'test'
+              projects: '$(testProjectPath)'
+              arguments: '--configuration $(buildConfiguration) --no-build --collect:"XPlat Code Coverage"'
+
+          - task: PublishCodeCoverageResults@2
+            displayName: 'Publish Code Coverage'
+            inputs:
+              summaryFileLocation: '$(Agent.TempDirectory)/**/coverage.cobertura.xml'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Publish API Artifact'
+            inputs:
+              command: 'publish'
+              publishWebProjects: false
+              projects: '$(projectPath)'
+              arguments: '--configuration $(buildConfiguration) --output $(Build.ArtifactStagingDirectory) --no-build'
+              zipAfterPublish: true
+
+          - publish: $(Build.ArtifactStagingDirectory)
+            artifact: drop
+            displayName: 'Upload Pipeline Artifact'      
+
+    # ============================================================================
+    # STAGE 2: DEPLOY TO DEV (Automatic on main)
+    # ============================================================================
+  - stage: DeployDev
+    displayName: 'Deploy to Dev'
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: DeployToDev
+        environment: 'dev'
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: AzureWebApp@1
+                  displayName: 'Deploy to Azure App Service (Dev)'
+                  inputs:
+                    azureSubscription: '$(azureSubscription)'
+                    appType: 'webAppLinux' # Use 'webApp' for Windows
+                    appName: '$(devAppName)'
+                    package: '$(Pipeline.Workspace)/drop/*.zip'
+
+  # ============================================================================
+  # STAGE 3: DEPLOY TO STAGING (Automatic after Dev)
+  # ============================================================================
+  - stage: DeployStaging
+    displayName: 'Deploy to Staging'
+    dependsOn: DeployDev
+    condition: succeeded()
+    jobs:
+      - deployment: DeployToStaging
+        environment: 'staging'
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: AzureWebApp@1
+                  displayName: 'Deploy to Azure App Service (Staging)'
+                  inputs:
+                    azureSubscription: '$(azureSubscription)'
+                    appType: 'webAppLinux'
+                    appName: '$(stagingAppName)'
+                    package: '$(Pipeline.Workspace)/drop/*.zip'
+
+  # ============================================================================
+  # STAGE 4: DEPLOY TO PRODUCTION (Requires Manual Approval)
+  # ============================================================================
+  - stage: DeployProd
+    displayName: 'Deploy to Production'
+    dependsOn: DeployStaging
+    condition: succeeded()
+    jobs:
+      - deployment: DeployToProd
+        environment: 'production' # Configure manual approval gate in Azure DevOps UI
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: AzureWebApp@1
+                  displayName: 'Deploy to Staging Slot (Prod)'
+                  inputs:
+                    azureSubscription: '$(azureSubscription)'
+                    appType: 'webAppLinux'
+                    appName: '$(prodAppName)'
+                    deployToSlotOrASE: true
+                    resourceGroupName: 'rg-yourapi-prod'
+                    slotName: 'staging'
+                    package: '$(Pipeline.Workspace)/drop/*.zip'
+
+                - task: AzureAppServiceManage@0
+                  displayName: 'Swap Slots to Production'
+                  inputs:
+                    azureSubscription: '$(azureSubscription)'
+                    Action: 'Swap Slots'
+                    WebAppName: '$(prodAppName)'
+                    ResourceGroupName: 'rg-yourapi-prod'
+                    SourceSlot: 'staging'
 
   
  

@@ -1,0 +1,96 @@
+# ASP.NET Core
+# Build and test ASP.NET Core projects targeting .NET Core.
+# Add steps that run tests, create a NuGet package, deploy, and more:
+# https://docs.microsoft.com/azure/devops/pipelines/languages/dotnet-core
+
+trigger:
+- Azure_DevOPS_Test
+
+pool:
+  vmImage: windows-latest
+
+stages:
+- stage: A
+  displayName: "Stage A - Build and Test"
+  jobs:
+  - job: A1
+    displayName: "Job A1 - build"
+    steps:
+    - script: echo "Building the application in Job A1"
+      displayName: "Build step"
+  - job: A2
+    displayName: "Job A2 - Test"
+    steps:
+    - script: echo "Running tests in Job A2"
+      displayName: "Test step"
+- stage: B
+  displayName: "Stage B - Deploy"
+  jobs:
+  - job: B1
+    displayName: "Job B1 - Deploy to Staging"
+    steps:
+    - script: echo "Deploying to staging in Job B1"
+      displayName: "Staging deployment step"
+  - job: B2
+    displayName: "Job B2 - Deploy to Production"
+    steps:
+    - script: echo "Deploying to production in Job B2"
+      displayName: "Production deployment step"         
+- stage: Build
+  dependsOn: []
+  jobs:
+  - job: BuildJob
+    steps:
+    - script: echo Building!      
+- stage: Test
+  jobs:
+  - job: TestOnWindows
+    steps:
+    - script: echo Testing on Windows!
+  - job: TestOnLinux
+    steps:
+    - script: echo Testing on Linux!
+- stage: FunctionalTest
+  displayName: "Functional Test Stage"
+  dependsOn: 
+  - Test
+  jobs:
+  - job: FunctionalTestJob
+    steps:
+    - script: echo "Running functional tests"
+      displayName: "Run Functional Tests"
+- stage: AcceptanceTest
+  displayName: "Acceptance Test Stage"
+  dependsOn: 
+  - Test
+  jobs:
+  - job: AcceptanceTestJob
+    steps:
+    - script: echo "Running acceptance tests"
+      displayName: "Run Acceptance Tests"     
+- stage: Deploy
+  jobs:
+  - job: Deploy
+    steps:
+    - script: echo Deploying the code!  
+- stage: BuildWin
+  displayName: Build for Windows
+  condition: succeeded()
+  jobs:
+  - job: TestOnWindows
+    steps:
+    - script: echo Testing on Windows!
+  dependsOn: []  
+- stage: BuildMac
+  displayName: Build for Mac
+  condition: failed('Build')
+  jobs:
+  - job: TestOnLinux
+    steps:
+    - script: echo Testing on Linux!
+  dependsOn: [] # by specifying an empty array, this stage doesn't depend on the stage before it     
+
+  
+ 
+  
+
