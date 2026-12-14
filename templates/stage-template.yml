@@ -1,0 +1,20 @@
+# stage-template.yml
+
+parameters:
+  - name: stageName
+    type: string
+  - name: jobName
+    type: string
+  - name: vmImage
+    type: string
+  - name: scriptPath
+    type: string
+
+stages:
+  - stage: ${{ parameters.stageName }}
+    jobs:
+      - job: ${{ parameters.jobName }}
+        pool:
+          vmImage: ${{ parameters.vmImage }}
+        steps:
+          - script: ./${{ parameters.scriptPath }}

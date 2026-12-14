@@ -1,0 +1,8 @@
+# File: azure-pipelines.yml
+
+steps:
+- script: npm install
+
+- template: templates/steps-with-params.yml  # Template reference
+  parameters:
+    runExtendedTests: 'true'

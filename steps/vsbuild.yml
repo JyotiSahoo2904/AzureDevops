@@ -1,0 +1,16 @@
+# File: steps/vsbuild.yml
+
+parameters:
+- name: 'solution'
+  default: '**/*.sln'
+  type: string
+
+steps:
+- task: VSBuild@1
+  inputs:
+    solution: ${{ parameters['solution'] }}  # index syntax
+- task: VSTest@3
+  inputs:
+    testSelector: 'testAssemblies' 
+    testAssemblyVer2: ${{ parameters.solution }} # property dereference syntax
+    searchFolder: '$(System.DefaultWorkingDirectory)' 

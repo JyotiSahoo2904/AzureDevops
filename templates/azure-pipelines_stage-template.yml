@@ -1,0 +1,11 @@
+# azure-pipelines.yml
+trigger:
+- main
+
+stages:
+- template: stage-template.yml
+  parameters:
+    stageName: 'BuildStage'
+    jobName: 'BuildJob'
+    scriptPath: 'build-script.sh' # replace with script in your repository
+    vmImage: 'ubuntu-latest'

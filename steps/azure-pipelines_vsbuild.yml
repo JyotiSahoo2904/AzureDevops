@@ -1,0 +1,6 @@
+# File: azure-pipelines.yml
+
+steps:
+- template: steps/vsbuild.yml
+  parameters:
+    solution: my.sln
